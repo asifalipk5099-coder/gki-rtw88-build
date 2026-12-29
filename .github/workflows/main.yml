@@ -1,59 +1,74 @@
 name: Build RTL8812AU GKI Module
+
 on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "GKI branch (e.g. android14-6.1 or android17-6.18)"
-        default: "android14-6.1"name: Build RTL8812AU GKI Module
-on:
-  workflow_dispatch:
-    inputs:
-      branch:
-        description: "GKI branch (e.g. android14-6.1 or android17-6.18)"
-        default: "android14-6.1"
+        description: "GKI branch (for example, android14-6.1)"
+        type: string
+        default: android14-6.1
         required: true
       driver_repo:
-        description: "GitHub owner/repo for RTL8812AU driver"
-        default: "morrownr/8812au-20210820"
+        description: "GitHub owner/repo for the RTL8812AU driver"
+        type: string
+        default: morrownr/8812au-20210820
         required: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GKI_BRANCH: ${{ inputs.branch }}
+      DRIVER_REPO: ${{ inputs.driver_repo }}
+
     steps:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y git bc bison flex libssl-dev make clang lld llvm python3 curl
+          sudo apt-get install -y --no-install-recommends \
+            bc bison clang flex git libelf-dev libssl-dev lld llvm make python3
 
-      - name: Clone GKI kernel source (shallow)
+      - name: Clone GKI kernel source
         run: |
-          KURL=$(printf '%s://%s.%s/%s/%s' https android googlesource.com kernel common)
-          echo "Cloning $KURL"
-          git clone --depth 1 -b "${{ inputs.branch }}" "$KURL" kernel
+          git clone --depth 1 --branch "$GKI_BRANCH" \
+            https://android.googlesource.com/kernel/common kernel
 
       - name: Clone RTL8812AU driver
+        shell: bash
         run: |
-          git clone --depth 1 \
-            "https://github.com{{ inputs.driver_repo }}.git" driver
+          set -euo pipefail
+          if [[ ! "$DRIVER_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "driver_repo must be in owner/repo format" >&2
+            exit 1
+          fi
+          git clone --depth 1 "https://github.com/${DRIVER_REPO}.git" driver
 
-      - name: Prepare kernel tree & build module
+      - name: Prepare kernel and build module
+        shell: bash
         run: |
-          make -C kernel ARCH=arm64 LLVM=1 gki_defconfig modules_prepare
-          make -C kernel M="$PWD/driver" ARCH=arm64 LLVM=1 \
-            CONFIG_RTL8812AU=m modules || true
+          set -euo pipefail
+          make -C kernel ARCH=arm64 LLVM=1 gki_defconfig
+          make -C kernel ARCH=arm64 LLVM=1 modules_prepare
+          make -C kernel M="$GITHUB_WORKSPACE/driver" \
+            ARCH=arm64 LLVM=1 CONFIG_RTL8812AU=m modules
+
+          mapfile -t modules < <(find driver -type f -name '*.ko' -print)
+          if ((${#modules[@]} == 0)); then
+            echo "Build completed without producing a .ko file" >&2
+            exit 1
+          fi
           mkdir -p out
-          find driver kernel -name "*.ko" -exec cp {} out/ \;
+          cp "${modules[@]}" out/
 
-      - name: Upload .ko artifact
+      - name: Upload module artifact
         uses: actions/upload-artifact@v4
         with:
           name: rtl8812au-arm64-ko
-          path: out/
-
-        required: true
-      driver_repo:
-        description: "GitHub owner/repo for RTL8812AU driver"
+          path: out/*.ko
+          if-no-files-found: error
         default: "morrownr/8812au-20210820"
         required: true
 
