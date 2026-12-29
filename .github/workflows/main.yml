@@ -22,13 +22,13 @@ jobs:
 
       - name: Clone GKI kernel source (shallow)
         run: |
-          KERNEL_URL="https://googlesource.com"
-          git clone --depth 1 -b "${{ inputs.branch }}" "$KERNEL_URL" kernel
+          git clone --depth 1 -b "${{ inputs.branch }}" \
+            "https://googlesource.com" kernel
 
       - name: Clone RTL8812AU driver
         run: |
-          DRIVER_URL="https://github.com{{ inputs.driver_repo }}.git"
-          git clone --depth 1 "$DRIVER_URL" driver
+          git clone --depth 1 \
+            "https://github.com{{ inputs.driver_repo }}.git" driver
 
       - name: Prepare kernel tree & build module
         run: |
