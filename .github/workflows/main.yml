@@ -22,8 +22,9 @@ jobs:
 
       - name: Clone GKI kernel source (shallow)
         run: |
-          git clone --depth 1 -b "${{ inputs.branch }}" \
-            "https://googlesource.com" kernel
+          KURL=$(printf '%s://%s.%s/%s/%s' https android googlesource.com kernel common)
+          echo "Cloning $KURL"
+          git clone --depth 1 -b "${{ inputs.branch }}" "$KURL" kernel
 
       - name: Clone RTL8812AU driver
         run: |
